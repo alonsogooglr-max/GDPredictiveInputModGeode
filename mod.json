@@ -1,13 +1,14 @@
 {
     "geode": "6.0.0-alpha.2",
     "gd": {
-        "win": "2.2091"
+        "win": "2.2091",
+        "android": "2.2091"
     },
     "id": "zakme.predictive_input",
-    "name": "Predictive Input Buffer",
-    "version": "v1.0.0",
+    "name": "Smart Click",
+    "version": "v1.0.1",
     "developer": "ZakME",
-    "description": "Delays a click by a few physics ticks when clicking now would kill you but clicking slightly later would not.",
+    "description": "Predictively delays inputs by a few physics ticks when the current timing would be unsafe and a slightly later timing is predicted to survive.",
     "settings": {
         "mode": {
             "name": "Buffer Mode",
