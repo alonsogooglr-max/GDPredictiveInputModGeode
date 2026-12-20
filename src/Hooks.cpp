@@ -73,7 +73,6 @@ class $modify(PIBPlayLayer, PlayLayer) {
         Ref<CCLabelBMFont> status;
         PlayLayer* owner = nullptr;
 
-        // Runs while GD destroys the level.
         ~Fields() {
             if (owner && g_playLayer == owner) g_playLayer = nullptr;
         }
@@ -86,8 +85,6 @@ class $modify(PIBPlayLayer, PlayLayer) {
         g_playLayer = this;
         m_fields->owner = this;
 
-        // The simulated player and everything it spawns (particles, trails)
-        // live in an invisible layer that shares the object layer's space.
         auto container = CCLayer::create();
         container->setVisible(false);
         m_objectLayer->addChild(container);
@@ -129,9 +126,7 @@ class $modify(PIBPlayLayer, PlayLayer) {
         }
         if (g_check.pending && player == m_player1 && !player->m_isDead) {
             g_check.pending = false;
-            if (g_check.predictedDeath) {
-                g_stats.deathsAgreed++;
-            }
+            if (g_check.predictedDeath) g_stats.deathsAgreed++;
             else {
                 g_stats.deathsMissed++;
                 log::warn("self-check: died in {} but the prediction survived", gamemodeName(g_check.mode));
@@ -178,7 +173,6 @@ namespace {
         return true;
     }
 
-    // Players a jump input reaches, following GJBaseGameLayer::handleButton.
     std::vector<PlayerObject*> affectedPlayers(GJBaseGameLayer* layer, bool isPlayer1) {
         std::vector<PlayerObject*> players;
         bool twoPlayer = layer->m_levelSettings && layer->m_levelSettings->m_twoPlayerMode;
@@ -191,11 +185,8 @@ namespace {
         return players;
     }
 
-    // Clears the level's 2-player flag while an input is handled, so it
-    // reaches both players like in a normal dual. Restored on scope exit.
     struct TwoPlayerOverride {
         LevelSettingsObject* settings = nullptr;
-
         explicit TwoPlayerOverride(GJBaseGameLayer* layer) {
             if (!pib::settings().ignoreTwoPlayer) return;
             auto levelSettings = layer->m_levelSettings;
@@ -234,14 +225,12 @@ namespace {
         if (g_check.pending || g_inputThisTick || !inputQueue().empty() || tick % kCheckTicks != 0) return;
         auto player = play->m_player1;
         if (!player || player->m_isDead || !sim) return;
-
         SimRequest request;
         request.source = player;
         request.horizon = kCheckTicks;
         request.stopOnNewOrb = false;
         auto outcome = Simulator::get().run(play, sim, request).outcome;
         if (outcome == SimOutcome::Unknown) return;
-
         g_check.pending = true;
         g_check.dueTick = tick + kCheckTicks;
         g_check.x = Simulator::get().finalX();
@@ -252,24 +241,18 @@ namespace {
 }
 
 class $modify(PIBGameLayer, GJBaseGameLayer) {
-    // Every input reaches this from processQueuedButtons, inside the tick it
-    // takes effect on.
     void handleButton(bool down, int button, bool isPlayer1) {
         TwoPlayerOverride twoPlayerOverride(this);
         auto& queue = inputQueue();
         if (button == 1 && !Simulator::get().active()) {
             g_inputThisTick = true;
             g_check.pending = false;
-            // Learn the player's rhythm from when they actually clicked.
             if (!InputQueue::isFiring()) noteInput(down, queue.currentTick());
         }
         if (!shouldIntercept(this, button)) {
             return GJBaseGameLayer::handleButton(down, button, isPlayer1);
         }
 
-        // Inputs already queued reach the game first. An opposite input needs
-        // at least one tick after the last one so the two don't cancel out on
-        // the same tick.
         auto now = queue.currentTick();
         int earliest = 0;
         std::vector<SimInput> queued;
@@ -282,27 +265,21 @@ class $modify(PIBGameLayer, GJBaseGameLayer) {
         }
 
         auto players = affectedPlayers(this, isPlayer1);
-        // One button drives both players in dual, so if either is in ship or
-        // swing the input is left alone.
         bool relevant = !players.empty() && std::all_of(players.begin(), players.end(),
             [](PlayerObject* p) { return isBuffered(gamemodeOf(p)); });
         if (relevant && !down) {
-            // Releases only matter in hold modes.
             relevant = settings().bufferReleases && std::any_of(players.begin(), players.end(),
                 [](PlayerObject* p) { return isHoldMode(gamemodeOf(p)); });
         }
 
         int fireTick = earliest;
         if (!relevant && !queue.empty()) {
-            // Not judged (e.g. a cube release): keep it the same distance
-            // behind the queued press so the press length is preserved.
             fireTick = std::max(earliest, queue.chainDelay());
         }
         else if (relevant) {
             auto sim = static_cast<PIBPlayLayer*>(currentPlayLayer())->simPlayer();
             auto decision = chooseFireTick(this, sim, down, players, earliest, settings().maxDelay, queued);
             fireTick = decision.fireTick;
-
             if (fireTick > earliest) {
                 auto mode = gamemodeName(gamemodeOf(players.front()));
                 g_saves++;
@@ -330,19 +307,27 @@ class $modify(PIBGameLayer, GJBaseGameLayer) {
 
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         auto play = currentPlayLayer();
-        if (play && static_cast<GJBaseGameLayer*>(play) == this) {
+        bool isActivePlayLayer = play && static_cast<GJBaseGameLayer*>(play) == this;
+        long long tick = 0;
+        if (isActivePlayLayer) {
             auto& queue = inputQueue();
-            auto tick = queue.nextTick();
+            tick = queue.nextTick();
             if (!isHalfTick) {
                 g_inputThisTick = false;
                 finishSelfCheck(this, tick);
-            }
-            queue.beginTick(this, isHalfTick);
-            if (!isHalfTick) {
                 startSelfCheck(play, static_cast<PIBPlayLayer*>(play)->simPlayer(), tick);
             }
         }
+
+        // Let GD finish its own command-queue processing first. Dispatching
+        // before this call can cause the freshly queued button to be cleared
+        // by the game's queue maintenance. The next processCommands pass
+        // will consume the button we inject below.
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
+
+        if (isActivePlayLayer) {
+            inputQueue().beginTick(this, isHalfTick);
+        }
     }
 
     void collisionCheckObjects(PlayerObject* player, std::vector<GameObject*>* objects, int count, float dt) {
@@ -356,7 +341,6 @@ class $modify(PIBGameLayer, GJBaseGameLayer) {
     }
 
     void flipGravity(PlayerObject* player, bool flip, bool noEffects) {
-        // The layer-level version also flashes the screen and plays effects.
         if (Simulator::get().isSimPlayer(player)) {
             player->flipGravity(flip, true);
             return;
@@ -395,8 +379,6 @@ class $modify(PIBGameObject, GameObject) {
 class $modify(PIBEffectGameObject, EffectGameObject) {
     void triggerObject(GJBaseGameLayer* layer, int uniqueID, std::vector<int> const* remapKeys) {
         if (Simulator::get().active()) {
-            // Trigger effects are not reproduced by the hidden-player simulation.
-            // Mark the prediction inconclusive instead of claiming a false safe timing.
             Simulator::get().markUnknown();
             return;
         }
@@ -404,12 +386,9 @@ class $modify(PIBEffectGameObject, EffectGameObject) {
     }
 };
 
-
 $on_mod(Loaded) {
     initSettings([] { refreshStatus(); });
-
     log::info("Simulation uses portable trigger detection; unsupported trigger effects return Unknown.");
-
     listenForKeybindSettingPresses("cycle-mode", [](Keybind const&, bool down, bool repeat, double) {
         if (!down || repeat || !currentPlayLayer()) return false;
         cycleMode();
@@ -417,6 +396,5 @@ $on_mod(Loaded) {
         refreshStatus();
         return true;
     });
-
     log::info("Predictive Input Buffer loaded. Mode: {}", currentModeName());
 }
