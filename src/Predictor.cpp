@@ -103,11 +103,13 @@ namespace pib {
 
             switch (mode) {
                 case Gamemode::Wave: {
-                    // The player flips back at their usual rhythm; a death
-                    // caused by this input shows up before or just after that.
-                    auto next = tick + expectedNextInput(mode, down);
-                    req.inputs.push_back({ next, !down });
-                    req.horizon = std::max(tick + 2, std::min(next + 4, tick + cfg.holdHorizon));
+                    // Do not invent the player's next release/press from their
+                    // historical rhythm. Wave timing varies too much for that
+                    // estimate to prove a delayed input safe. Keep the current
+                    // hold state through a short, fixed horizon instead.
+                    // The horizon is relative to the start of this simulation,
+                    // so delayed candidates still get fully simulated.
+                    req.horizon = tick + cfg.holdHorizon;
                     break;
                 }
                 case Gamemode::Ufo: {
@@ -170,7 +172,12 @@ namespace pib {
         // due: that would cancel the input instead of delaying it.
         int latest = std::max(earliest, maxDelay);
         for (auto player : players) {
-            auto next = expectedNextInput(gamemodeOf(player), down);
+            auto mode = gamemodeOf(player);
+            // Wave has no reliable predicted next-input time. Its simulation
+            // deliberately avoids synthesizing one, so don't clamp the delay
+            // using the rhythm estimate either.
+            if (mode == Gamemode::Wave) continue;
+            auto next = expectedNextInput(mode, down);
             if (next > 0) latest = std::min(latest, std::max(earliest, next - 1));
         }
 
