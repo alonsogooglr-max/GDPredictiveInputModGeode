@@ -8,6 +8,7 @@
 
 #include <cstddef>
 
+#if !defined(GEODE_IS_ANDROID)
 #define PIB_EXPECT_OFFSET(type, member, offset) \
     static_assert(offsetof(type, member) == (offset), #type "::" #member " is not at " #offset)
 
@@ -52,3 +53,5 @@ PIB_EXPECT_OFFSET(GJBaseGameLayer, m_clickBetweenSteps, 0x38f1);
 static_assert(offsetof(GJBaseGameLayer, m_gameState) + offsetof(GJGameState, m_isDualMode) == 0x422,
     "GJGameState::m_isDualMode is not at GJBaseGameLayer+0x422");
 PIB_EXPECT_OFFSET(LevelSettingsObject, m_twoPlayerMode, 0x154);
+
+#endif // !GEODE_IS_ANDROID
