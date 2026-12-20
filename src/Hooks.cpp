@@ -394,39 +394,21 @@ class $modify(PIBGameObject, GameObject) {
 
 class $modify(PIBEffectGameObject, EffectGameObject) {
     void triggerObject(GJBaseGameLayer* layer, int uniqueID, std::vector<int> const* remapKeys) {
-        if (Simulator::get().active()) return;
+        if (Simulator::get().active()) {
+            // Trigger effects are not reproduced by the hidden-player simulation.
+            // Mark the prediction inconclusive instead of claiming a false safe timing.
+            Simulator::get().markUnknown();
+            return;
+        }
         EffectGameObject::triggerObject(layer, uniqueID, remapKeys);
     }
 };
 
-#if !defined(GEODE_IS_ANDROID)
-namespace {
-    // The original fixed address is Windows-only. Never apply it to Android:
-    // an incorrect address can crash the game. Android builds currently leave
-    // Event-trigger simulation unsupported until an ARM32-specific hook is verified.
-    constexpr uintptr_t kGameEventTriggered = 0x33ac80;
-    using GameEventFn = void (*)(GJBaseGameLayer*, int, int, int);
-
-    void gameEventTriggeredHook(GJBaseGameLayer* self, int event, int material, int playerID) {
-        if (Simulator::get().active()) return;
-        reinterpret_cast<GameEventFn>(base::get() + kGameEventTriggered)(self, event, material, playerID);
-    }
-}
-#endif
 
 $on_mod(Loaded) {
     initSettings([] { refreshStatus(); });
 
-#if !defined(GEODE_IS_ANDROID)
-    auto hooked = Mod::get()->hook(
-        reinterpret_cast<void*>(base::get() + kGameEventTriggered),
-        &gameEventTriggeredHook,
-        "GJBaseGameLayer::gameEventTriggered"
-    );
-    if (!hooked) log::error("Failed to hook gameEventTriggered: {}", hooked.unwrapErr());
-#else
-    log::warn("Android build: Event-trigger simulation hook disabled pending verified ARM32 address");
-#endif
+    log::info("Simulation uses portable trigger detection; unsupported trigger effects return Unknown.");
 
     listenForKeybindSettingPresses("cycle-mode", [](Keybind const&, bool down, bool repeat, double) {
         if (!down || repeat || !currentPlayLayer()) return false;
