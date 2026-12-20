@@ -25,3 +25,5 @@ jobs:
           name: smart-click-android32-experimental
           path: ${{ steps.build.outputs.build-output }}/*.geode
           if-no-files-found: error
+
+# Trigger Android32 validation after confirming the workflow is present.
