@@ -105,7 +105,7 @@ namespace pib {
                 case Gamemode::Wave: {
                     // The player flips back at their usual rhythm; a death
                     // caused by this input shows up before or just after that.
-                    auto next = std::max(tick + 1, expectedNextInput(mode, down));
+                    auto next = tick + expectedNextInput(mode, down);
                     req.inputs.push_back({ next, !down });
                     req.horizon = std::max(tick + 2, std::min(next + 4, tick + cfg.holdHorizon));
                     break;
